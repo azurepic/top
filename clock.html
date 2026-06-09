@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>とけいマスタークイズ</title>
+    <style>
+        :root {
+            --primary-color: #ff6b6b;
+            --secondary-color: #4ecdc4;
+            --bg-color: #f7f9fc;
+            --text-color: #2c3e50;
+        }
+
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        body {
+            font-family: 'Helvetica Neue', Arial, 'Hiragino Kaku Gothic ProN', 'Hiragino Sans', Meiryo, sans-serif;
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            margin: 0;
+            padding: 10px;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+        }
+
+        h1 {
+            font-size: 1.5rem;
+            margin: 5px 0 10px 0;
+            color: #333;
+            text-shadow: 1px 1px 0px #fff;
+        }
+
+        #game-container {
+            background: white;
+            border-radius: 24px;
+            padding: 15px;
+            box-shadow: 0 8px 24px rgba(0,0,0,0.05);
+            width: 100%;
+            max-width: 400px;
+            text-align: center;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        /* ステータスエリア */
+        #status-bar {
+            display: flex;
+            justify-content: space-between;
+            font-weight: bold;
+            font-size: 1.1rem;
+            background: #edf2f7;
+            padding: 8px 16px;
+            border-radius: 12px;
+        }
+        #score { color: var(--primary-color); }
+        #combo { color: #f6ad55; }
+
+        /* 問題文エリア */
+        #question-box {
+            font-size: 1.2rem;
+            font-weight: bold;
+            min-height: 54px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: #fdf2f2;
+            border: 2px dashed var(--primary-color);
+            border-radius: 16px;
+            padding: 8px;
+        }
+
+        /* アナログ時計の描画エリア */
+        #clock-canvas {
+            background: white;
+            border-radius: 50%;
+            box-shadow: inset 0 0 10px rgba(0,0,0,0.1);
+            margin: 0 auto;
+            max-width: 220px;
+            width: 100%;
+            aspect-ratio: 1;
+        }
+
+        /* タイル状の選択肢ボタン */
+        #choices-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 12px;
+            margin-top: 5px;
+        }
+
+        .choice-btn {
+            background: white;
+            border: 3px solid #e2e8f0;
+            border-bottom: 7px solid #e2e8f0;
+            border-radius: 16px;
+            padding: 14px 10px;
+            font-size: 1.25rem;
+            font-weight: bold;
+            cursor: pointer;
+            transition: all 0.1s ease;
+            color: var(--text-color);
+        }
+
+        .choice-btn:active {
+            transform: translateY(4px);
+            border-bottom-width: 3px;
+        }
+
+        /* ボタンの色バリエーション */
+        .choice-btn:nth-child(1) { border-color: #ffadad; border-bottom-color: #ff8585; }
+        .choice-btn:nth-child(2) { border-color: #ffd6a5; border-bottom-color: #ffb366; }
+        .choice-btn:nth-child(3) { border-color: #caffbf; border-bottom-color: #9ef08a; }
+        .choice-btn:nth-child(4) { border-color: #9bf6ff; border-bottom-color: #66ebff; }
+
+        /* エフェクト演出用オーバーレイ */
+        #overlay {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 8rem;
+            pointer-events: none;
+            z-index: 10;
+            opacity: 0;
+            transition: opacity 0.1s ease;
+        }
+        .correct { color: rgba(255, 107, 107, 0.9); text-shadow: 0 0 20px #fff; }
+        .incorrect { color: rgba(78, 205, 196, 0.9); text-shadow: 0 0 20px #fff; }
+
+        @keyframes pop {
+            0% { transform: scale(0.5); }
+            50% { transform: scale(1.2); }
+            100% { transform: scale(1); }
+        }
+        .animate-pop { animation: pop 0.3s ease-out; }
+    </style>
+</head>
+<body>
+
+    <h1>🕒 とけいマスタークイズ</h1>
+
+    <div id="game-container">
+        <div id="status-bar">
+            <div id="score">スコア: 0</div>
+            <div id="combo">0 れんぞく！</div>
+        </div>
+
+        <div id="question-box">
+            問題がここにでるよ！
+        </div>
+
+        <canvas id="clock-canvas" width="400" height="400"></canvas>
+
+        <div id="choices-grid">
+            <button class="choice-btn" onclick="checkAnswer(0)">-</button>
+            <button class="choice-btn" onclick="checkAnswer(1)">-</button>
+            <button class="choice-btn" onclick="checkAnswer(2)">-</button>
+            <button class="choice-btn" onclick="checkAnswer(3)">-</button>
+        </div>
+    </div>
+
+    <div id="overlay"></div>
+
+    <script>
+        const canvas = document.getElementById('clock-canvas');
+        const ctx = canvas.getContext('2d');
+        const overlay = document.getElementById('overlay');
+        
+        let score = 0;
+        let combo = 0;
+        let currentQuestion = {};
+        let choices = [];
+
+        // Web Audio APIによる効果音の生成（外部ファイル不要）
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        
+        function playSound(type) {
+            if (audioCtx.state === 'suspended') audioCtx.resume();
+            
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+
+            if (type === 'correct') {
+                // ピコーン！という気持ちいい高音
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(523.25, audioCtx.currentTime); // C5
+                osc.frequency.setValueAtTime(659.25, audioCtx.currentTime + 0.1); // E5
+                gain.gain.setValueAtTime(0.3, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.4);
+                osc.start();
+                osc.stop(audioCtx.currentTime + 0.4);
+            } else {
+                // ブブーというちょっと気の抜けた低音
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(150, audioCtx.currentTime);
+                osc.frequency.linearRampToValueAtTime(100, audioCtx.currentTime + 0.3);
+                gain.gain.setValueAtTime(0.2, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.3);
+                osc.start();
+                osc.stop(audioCtx.currentTime + 0.3);
+            }
+        }
+
+        // クイズの生成
+        function generateQuestion() {
+            // モード決定: 0=時計読み, 1=時間の計算(◯分後), 2=時間の計算(◯分前)
+            const mode = Math.floor(Math.random() * 3);
+            
+            // 小学2年生向けに、時間は1〜12時、分は5分刻みベース（たまに1分刻み）に設定
+            let hour = Math.floor(Math.random() * 12) + 1;
+            let minute = Math.floor(Math.random() * 12) * 5; 
+            if (Math.random() > 0.8) minute = Math.floor(Math.random() * 60); // レアな1分刻み
+
+            let qText = "";
+            let displayHour = hour;
+            let displayMinute = minute;
+            let correctTime = { h: hour, m: minute };
+
+            if (mode === 0) {
+                // 時計読み取りモード
+                qText = "この とけいは なんじ なんぷん？";
+            } else if (mode === 1) {
+                // ◯分後モード
+                const diffMin = (Math.floor(Math.random() * 6) + 1) * 10; // 10分〜60分後
+                qText = `いまから <span style="color:var(--primary-color)">${diffMin}ふん ご</span> の とけいは どれ？`;
+                
+                // 計算後の時間を正解にする
+                let totalMin = hour * 60 + minute + diffMin;
+                correctTime.h = Math.floor(totalMin / 60) % 12 || 12;
+                correctTime.m = totalMin % 60;
+            } else {
+                // ◯分前モード
+                const diffMin = (Math.floor(Math.random() * 4) + 1) * 10; // 10分〜40分前
+                qText = `いまから <span style="color:var(--secondary-color)">${diffMin}ふん まえ</span> の とけいは どれ？`;
+                
+                // 計算後の時間を正解にする
+                let totalMin = hour * 60 + minute - diffMin;
+                if (totalMin < 0) totalMin += 12 * 60;
+                correctTime.h = Math.floor(totalMin / 60) % 12 || 12;
+                correctTime.m = totalMin % 60;
+            }
+
+            currentQuestion = {
+                mode: mode,
+                displayTime: { h: displayHour, m: displayMinute }, // 時計に描画する時間
+                correctText: `${correctTime.h}じ ${String(correctTime.m).padStart(2, '0')}ぷん`
+            };
+
+            document.getElementById('question-box').innerHTML = qText;
+            drawClock(displayHour, displayMinute);
+            makeChoices(currentQuestion.correctText);
+        }
+
+        // 選択肢の作成
+        function makeChoices(correctText) {
+            let set = new Set();
+            set.add(correctText);
+
+            while(set.size < 4) {
+                let h = Math.floor(Math.random() * 12) + 1;
+                let m = Math.floor(Math.random() * 12) * 5;
+                set.add(`${h}じ ${String(m).padStart(2, '0')}ぷん`);
+            }
+
+            choices = Array.from(set);
+            // シャッフル
+            choices.sort(() => Math.random() - 0.5);
+
+            const buttons = document.querySelectorAll('.choice-btn');
+            buttons.forEach((btn, i) => {
+                btn.textContent = choices[i];
+                btn.classList.remove('animate-pop');
+                void btn.offsetWidth; // リフローを起こしてアニメーションをリセット
+                btn.classList.add('animate-pop');
+            });
+        }
+
+        // アナログ時計を描画する
+        function drawClock(h, m) {
+            ctx.clearRect(0, 0, 400, 400);
+            const radius = 180;
+            ctx.translate(200, 200);
+
+            // 外枠の円
+            ctx.beginPath();
+            ctx.arc(0, 0, radius, 0, 2 * Math.PI);
+            ctx.fillStyle = '#ffffff';
+            ctx.fill();
+            ctx.strokeStyle = '#2c3e50';
+            ctx.lineWidth = 8;
+            ctx.stroke();
+
+            // 目盛りと数字の描画
+            ctx.fillStyle = '#2c3e50';
+            ctx.font = 'bold 28px Helvetica';
+            ctx.textBaseline = 'middle';
+            ctx.textAlign = 'center';
+
+            for (let num = 1; num <= 12; num++) {
+                let angle = num * Math.PI / 6;
+                ctx.rotate(angle);
+                ctx.translate(0, -radius + 35);
+                ctx.rotate(-angle);
+                ctx.fillText(num.toString(), 0, 0);
+                ctx.rotate(angle);
+                ctx.translate(0, radius - 35);
+                ctx.rotate(-angle);
+            }
+
+            // 5分刻みの小さな目盛り
+            for (let i = 0; i < 60; i++) {
+                let angle = i * Math.PI / 30;
+                ctx.rotate(angle);
+                ctx.beginPath();
+                if (i % 5 === 0) {
+                    ctx.moveTo(0, -radius + 12);
+                    ctx.lineWidth = 4;
+                } else {
+                    ctx.moveTo(0, -radius + 6);
+                    ctx.lineWidth = 2;
+                }
+                ctx.lineTo(0, -radius);
+                ctx.strokeStyle = i % 5 === 0 ? '#2c3e50' : '#a0aec0';
+                ctx.stroke();
+                ctx.rotate(-angle);
+            }
+
+            // 短針（時針）の計算：分による進みも考慮する
+            let hourAngle = ((h % 12) * Math.PI / 6) + (m * Math.PI / (6 * 60));
+            drawHand(hourAngle, radius * 0.5, 10, '#2c3e50');
+
+            // 長針（分針）の計算
+            let minAngle = m * Math.PI / 30;
+            drawHand(minAngle, radius * 0.8, 6, '#ff6b6b');
+
+            // 中心ピン
+            ctx.beginPath();
+            ctx.arc(0, 0, 10, 0, 2 * Math.PI);
+            ctx.fillStyle = '#2c3e50';
+            ctx.fill();
+
+            ctx.translate(-200, -200);
+        }
+
+        function drawHand(angle, length, width, color) {
+            ctx.beginPath();
+            ctx.lineWidth = width;
+            ctx.lineCap = 'round';
+            ctx.strokeStyle = color;
+            ctx.moveTo(0, 0);
+            ctx.rotate(angle);
+            ctx.lineTo(0, -length);
+            ctx.stroke();
+            ctx.rotate(-angle);
+        }
+
+        // 正誤判定
+        function checkAnswer(index) {
+            if (choices[index] === currentQuestion.correctText) {
+                // 正解
+                playSound('correct');
+                score += 10 + Math.min(combo, 10); // コンボボーナス最大10点
+                combo++;
+                showOverlay('⭕', 'correct');
+            } else {
+                // 不正解
+                playSound('incorrect');
+                combo = 0;
+                showOverlay('❌', 'incorrect');
+            }
+
+            document.getElementById('score').textContent = `スコア: ${score}`;
+            document.getElementById('combo').textContent = `${combo} れんぞく！`;
+            
+            setTimeout(generateQuestion, 600);
+        }
+
+        function showOverlay(symbol, className) {
+            overlay.textContent = symbol;
+            overlay.className = className;
+            overlay.style.opacity = '1';
+            setTimeout(() => {
+                overlay.style.opacity = '0';
+            }, 400);
+        }
+
+        // 初回スタート
+        generateQuestion();
+    </script>
+</body>
+</html>
