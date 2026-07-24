@@ -1,0 +1,284 @@
+<!doctype html>
+<html>
+<head>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <script src="https://cdn.jsdelivr.net/npm/p5@1.11.3/lib/p5.min.js"></script>
+</head>
+<body style="margin:0">
+<script>
+// TicTacToe: "3 marks only" rule
+// - Each player keeps at most 3 marks on board
+// - When placing the 4th, their oldest mark disappears
+
+let game;
+
+function setup() {
+  createCanvas(windowWidth, windowHeight);
+  pixelDensity(Math.min(2, devicePixelRatio || 1));
+  game = new Game();
+}
+
+function draw() {
+  background(18);
+  game.update();
+  game.render();
+}
+
+function windowResized() {
+  resizeCanvas(windowWidth, windowHeight);
+  game.onResize();
+}
+
+function touchStarted() { game.onTap(touches?.[0]?.x ?? mouseX, touches?.[0]?.y ?? mouseY); return false; }
+function mousePressed()  { game.onTap(mouseX, mouseY); }
+
+// ---------- tiny WebAudio SFX (no p5.sound needed) ----------
+const SFX = {
+  ctx: null,
+  unlocked: false,
+  ensure() {
+    if (this.unlocked) return;
+    this.ctx = this.ctx || new (window.AudioContext || window.webkitAudioContext)();
+    // iOS unlock needs a gesture; calling resume is enough usually
+    this.ctx.resume();
+    this.unlocked = true;
+  },
+  beep(freq=440, dur=0.06, type="sine", vol=0.10) {
+    if (!this.unlocked) return;
+    const ctx = this.ctx;
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = type;
+    o.frequency.value = freq;
+    g.gain.value = 0.0001;
+    o.connect(g); g.connect(ctx.destination);
+    const t = ctx.currentTime;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.start(t);
+    o.stop(t + dur + 0.01);
+  }
+};
+
+// ---------- Game ----------
+class Game {
+  constructor() {
+    this.reset();
+    this.onResize();
+  }
+
+  reset() {
+    this.board = Array(9).fill(null); // "X" / "O" / null
+    this.turn = "X";
+    this.moves = { X: [], O: [] }; // queue of indices (oldest -> newest), max 3
+    this.winner = null; // "X" / "O"
+    this.winLine = null; // [a,b,c]
+    this.msg = "Tap a cell to place";
+  }
+
+  onResize() {
+    const s = min(width, height);
+    this.gridSize = min(s * 0.78, 520);
+    this.cell = this.gridSize / 3;
+    this.gridX = (width - this.gridSize) / 2;
+    this.gridY = (height - this.gridSize) / 2 + min(50, height*0.06);
+    this.uiTop = this.gridY - min(90, height*0.12);
+    this.btnW = 140;
+    this.btnH = 44;
+  }
+
+  update() {}
+
+  onTap(x, y) {
+    SFX.ensure();
+
+    // restart button
+    if (this.hitRestart(x,y)) {
+      this.reset();
+      SFX.beep(520, 0.06, "triangle", 0.12);
+      return;
+    }
+
+    if (this.winner) return;
+
+    // inside grid?
+    if (x < this.gridX || x > this.gridX + this.gridSize || y < this.gridY || y > this.gridY + this.gridSize) return;
+
+    const cx = floor((x - this.gridX) / this.cell);
+    const cy = floor((y - this.gridY) / this.cell);
+    const idx = cy * 3 + cx;
+
+    if (this.board[idx] !== null) {
+      SFX.beep(180, 0.05, "sawtooth", 0.08);
+      return;
+    }
+
+    // Place mark with "max 3" rule
+    this.place(idx, this.turn);
+
+    // Check win
+    const wl = this.checkWin();
+    if (wl) {
+      this.winner = this.turn;
+      this.winLine = wl;
+      this.msg = `${this.winner} wins!`;
+      SFX.beep(660, 0.08, "triangle", 0.14);
+      setTimeout(()=>SFX.beep(880, 0.10, "triangle", 0.14), 80);
+      return;
+    }
+
+    // Switch turn
+    this.turn = this.turn === "X" ? "O" : "X";
+    this.msg = `${this.turn}'s turn`;
+    SFX.beep(this.turn === "X" ? 420 : 320, 0.05, "sine", 0.10);
+  }
+
+  place(idx, mark) {
+    // if already 3 marks for that player, remove oldest
+    const q = this.moves[mark];
+    if (q.length >= 3) {
+      const old = q.shift();          // oldest index
+      this.board[old] = null;         // disappears
+      // little "vanish" sound
+      SFX.beep(220, 0.04, "square", 0.06);
+    }
+    // place new
+    this.board[idx] = mark;
+    q.push(idx);
+  }
+
+  checkWin() {
+    const b = this.board;
+    const lines = [
+      [0,1,2],[3,4,5],[6,7,8],
+      [0,3,6],[1,4,7],[2,5,8],
+      [0,4,8],[2,4,6],
+    ];
+    for (const ln of lines) {
+      const [a,c,d] = ln;
+      if (b[a] && b[a] === b[c] && b[a] === b[d]) return ln;
+    }
+    return null;
+  }
+
+  hitRestart(x,y) {
+    const bx = width/2 - this.btnW/2;
+    const by = this.uiTop + 38;
+    return x>=bx && x<=bx+this.btnW && y>=by && y<=by+this.btnH;
+  }
+
+  render() {
+    this.drawHeader();
+    this.drawGrid();
+    this.drawMarks();
+    if (this.winLine) this.drawWinLine(this.winLine);
+  }
+
+  drawHeader() {
+    // title + turn
+    noStroke();
+    fill(255,255,255,235);
+    textAlign(CENTER, CENTER);
+    textSize(min(24, width*0.06));
+    text("3-MARK TIC TAC TOE", width/2, this.uiTop);
+
+    textSize(min(16, width*0.045));
+    fill(255,255,255,170);
+    text(this.winner ? `${this.msg}  (tap Restart)` : `${this.msg}  (each player keeps only 3 marks)`, width/2, this.uiTop + 22);
+
+    // restart button
+    const bx = width/2 - this.btnW/2;
+    const by = this.uiTop + 38;
+    fill(255,255,255,25);
+    rect(bx, by, this.btnW, this.btnH, 10);
+    fill(255,255,255,200);
+    textSize(14);
+    text("Restart", width/2, by + this.btnH/2 + 1);
+
+    // show queues (small)
+    textAlign(LEFT, CENTER);
+    fill(255,255,255,120);
+    textSize(12);
+    const qx = 14, qy = 18;
+    text(`X marks: ${this.moves.X.length}/3`, qx, qy);
+    text(`O marks: ${this.moves.O.length}/3`, qx, qy+14);
+  }
+
+  drawGrid() {
+    // grid lines
+    const x0 = this.gridX, y0 = this.gridY;
+    noFill();
+    stroke(255,255,255,70);
+    strokeWeight(3);
+
+    // border
+    rect(x0, y0, this.gridSize, this.gridSize, 14);
+
+    // inner lines
+    stroke(255,255,255,55);
+    for (let i=1;i<=2;i++){
+      line(x0 + this.cell*i, y0, x0 + this.cell*i, y0 + this.gridSize);
+      line(x0, y0 + this.cell*i, x0 + this.gridSize, y0 + this.cell*i);
+    }
+  }
+
+  drawMarks() {
+    const x0 = this.gridX, y0 = this.gridY;
+    for (let i=0;i<9;i++){
+      const m = this.board[i];
+      if (!m) continue;
+      const cx = x0 + (i%3)*this.cell + this.cell/2;
+      const cy = y0 + floor(i/3)*this.cell + this.cell/2;
+
+      if (m==="X") this.drawX(cx, cy);
+      else this.drawO(cx, cy);
+    }
+  }
+
+  drawX(cx, cy) {
+    const s = this.cell*0.26;
+    stroke(90, 220, 255, 220);
+    strokeWeight(10);
+    strokeCap(ROUND);
+    line(cx-s, cy-s, cx+s, cy+s);
+    line(cx+s, cy-s, cx-s, cy+s);
+    // glow
+    stroke(90, 220, 255, 60);
+    strokeWeight(18);
+    line(cx-s, cy-s, cx+s, cy+s);
+    line(cx+s, cy-s, cx-s, cy+s);
+  }
+
+  drawO(cx, cy) {
+    const r = this.cell*0.30;
+    noFill();
+    stroke(255, 120, 220, 220);
+    strokeWeight(10);
+    circle(cx, cy, r*2);
+    stroke(255, 120, 220, 60);
+    strokeWeight(18);
+    circle(cx, cy, r*2);
+  }
+
+  drawWinLine([a,b,c]) {
+    const p = (idx) => {
+      const cx = this.gridX + (idx%3)*this.cell + this.cell/2;
+      const cy = this.gridY + floor(idx/3)*this.cell + this.cell/2;
+      return {cx, cy};
+    };
+    const A = p(a), C = p(c);
+
+    stroke(255, 220, 120, 220);
+    strokeWeight(8);
+    strokeCap(ROUND);
+    line(A.cx, A.cy, C.cx, C.cy);
+
+    stroke(255, 220, 120, 55);
+    strokeWeight(18);
+    line(A.cx, A.cy, C.cx, C.cy);
+  }
+}
+</script>
+</body>
+</html>
