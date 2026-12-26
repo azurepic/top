@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>マイオブレース呼吸アシスト</title>
+<style>
+:root{--bg:#f3f8f8;--fg:#17363a;--sub:#5b777a;--ready:#d9a21b;--in:#1797a6;--out:#5a6fc0;--line:#cfe0e1;--c:var(--in)}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1c1f;--fg:#e6f3f3;--sub:#93aeb1;--line:#284246}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Hiragino Sans",sans-serif;text-align:center;-webkit-user-select:none;user-select:none}
+main{max-width:420px;margin:0 auto;min-height:100vh;min-height:100dvh;padding:12px 20px;display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:8px}
+h1{font-size:18px;margin:0}
+p{margin:4px 0;color:var(--sub);font-size:14px}
+.stage{position:relative;width:min(66vw,240px,26vh);aspect-ratio:1;border-radius:50%;border:2px dashed var(--line);}
+.ball{position:absolute;inset:0;border-radius:50%;background:var(--c);transform:scale(1);transition:background .3s}
+.num{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff;text-shadow:0 1px 4px #0006}
+#phase{font-size:32px;font-weight:800;line-height:1.3;min-height:1.3em;white-space:nowrap}
+#phase.big{font-size:min(20vw,80px);color:var(--c)}
+#sec{white-space:nowrap;font-size:80px;font-weight:800;line-height:1.1;font-variant-numeric:tabular-nums}
+.today{width:100%;border:2px solid var(--line);border-radius:16px;padding:10px}
+#setText{font-size:18px;font-weight:700}
+.sets{display:flex;gap:8px;margin-top:8px}
+.set{flex:1;border:2px solid var(--line);border-radius:10px;padding:6px;font-size:14px;color:var(--sub)}
+.set.now{border-color:var(--in);color:var(--fg);font-weight:700}
+.set.done{background:var(--in);border-color:var(--in);color:#fff;font-weight:700}
+.link{flex:none;background:none;border:0;padding:6px 0 0;font-size:12px;font-weight:400;color:var(--sub);text-decoration:underline}
+.progress{width:100%}
+#count{font-size:20px;font-weight:700;color:var(--fg);margin:0 0 6px}
+#count b{font-size:48px;font-variant-numeric:tabular-nums;margin:0 4px}
+.bar{display:flex;gap:3px;height:28px}
+.seg{flex:1;background:var(--line);border-radius:4px;overflow:hidden}
+.seg i{display:block;height:100%;width:0;background:var(--in)}
+.nums{display:flex;gap:3px;font-size:13px;color:var(--sub)}
+.nums span{flex:1}
+.nums span.now{color:var(--fg);font-weight:800}
+.btns{display:flex;gap:12px;width:100%}
+button{flex:1;font:inherit;font-size:18px;font-weight:700;padding:16px;border-radius:999px;border:2px solid var(--in);background:var(--in);color:#fff;cursor:pointer}
+button.sub{background:transparent;color:var(--fg);flex:.6}
+button:disabled{opacity:.35}
+button[hidden]{display:none}
+button.alt{background:transparent;color:var(--fg)}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>マイオブレース呼吸アシスト</h1>
+    <p>口を閉じて、鼻で呼吸しましょう</p>
+  </header>
+  <section class="today">
+    <div id="setText"></div>
+    <div class="sets"><div class="set" id="set1"></div><div class="set" id="set2"></div></div>
+    <button class="link" id="undo" hidden>今日の記録を1つ取り消す</button>
+  </section>
+  <div id="phase" aria-live="polite">準備OK？</div>
+  <div class="stage" id="stage">
+    <div class="ball" id="ball"></div>
+    <div class="num"><div id="sec">8回</div></div>
+  </div>
+  <div class="progress">
+    <p id="count">5秒すって、10秒はく × 8回</p>
+    <div class="bar" id="bar" aria-hidden="true"></div>
+    <div class="nums" id="nums" aria-hidden="true"></div>
+  </div>
+  <div class="btns">
+    <button id="on">🔊 音ありで<br>スタート</button>
+    <button id="off" class="alt">🔇 音なしで<br>スタート</button>
+    <button id="main" hidden>一時停止</button>
+    <button id="reset" class="sub" hidden>やめる</button>
+  </div>
+</main>
+<script>
+const READY=5, IN=5, OUT=10, REPS=8, CYCLE=IN+OUT, TOTAL=READY+CYCLE*REPS;
+const $=id=>document.getElementById(id);
+const fills=[], nums=[];
+for(let i=0;i
